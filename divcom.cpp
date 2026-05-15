@@ -15,16 +15,7 @@ int16_t noise12() {
     return (int16_t)((xorshift32() >> 20) - 2048);
 }
 
-// coinflip() takes probability from 0..4095
-bool coinflip(uint16_t probalility) {
-    uint16_t r = xorshift32() >> 20;  // 0..4095
-    return r < probalility;
-}
-
-int32_t cabs(int32_t a) {
-	return (a > 0) ? a : -a;
-}
-
+// calculate n as 1..31 from knob value 0..4095
 uint8_t calc_n(int32_t knob) {
   return (uint8_t)(1 + (knob * 30 / 4095));
 }
@@ -49,73 +40,109 @@ class DivCom : public ComputerCard {
   uint8_t counter;
   uint8_t n;
   int8_t hysteresis;
+  bool reset;
+  bool flipFlop;
 
 public:
-  DivCom() : lastComp(false), counter(0), n(0), hysteresis(10) {
+  DivCom() : lastComp(false), counter(0), n(0), hysteresis(10), reset(false), flipFlop(false) {
   }
   virtual void ProcessSample() {
 
-    int16_t in1;
-    int16_t in2;
+    // lastComp is true if sig > ref.
+    // sig is AudioIn1, or noise if not connected.
+    // ref is static offset (from knob X) + AudioIn2 * scale (from knob Y)
+    int16_t sig;
     if (Connected(Audio1)) {
-      in1 = AudioIn1();
+      sig = AudioIn1();
     } else {
-      in1 = noise12();
+      sig = noise12();
     }
 
-    // Knob Y scales the comparator value.
-    // If Audio2 is connected, knob attenuverts the AudioIn2 as the comparator.
-    // Otherwise the knob defines the comparator value.
-    // In both cases knob is scaled from -1960 to 1959 to avoid dead dead-zones.
-    int32_t knob = ((KnobVal(Y) - 2048) * 190) / 256;
+    // offset and scale are limited to avoid dead-zones.
+    int32_t offset = ((KnobVal(X) - 2048) * 190) / 256;
+    int32_t scale = ((KnobVal(Y) - 2048) * 190) / 256;
     
+    int16_t ref = offset;
     if (Connected(Audio2)) {
-      in2 = ((int32_t)AudioIn2() * knob) >> 11;
-    } else {
-      in2 = knob;
+      ref += (((int32_t)AudioIn2() * scale) >> 11);
     }
 
-    bool changed = false;
-    if ((in1 > in2 + hysteresis) != lastComp) {
+    bool changed = false; // true if comparator changed
+    if ((sig > ref + hysteresis) != lastComp) {
       changed = true;
-      lastComp = in1 > in2;
+      lastComp = sig > ref;
       hysteresis = -hysteresis;
     }
-    PulseOut2(lastComp);
-    LedOn(1, lastComp);
 
-    AudioOut2(lastComp ? 2047 : -2048);
+    // output comparator
+    AudioOut1(lastComp ? 2047 : -2048);
+    LedOn(0, lastComp);
 
+    // n is 1..31, defined by main knob
     n = calc_n(KnobVal(Main));
-
+    // ... and then scaled by CV1
     if (Connected(CV1)) {
-      int32_t cvin = CVIn1() << 1;
+      int32_t cvin = CVIn1();
       if (cvin < 0) { cvin = 0; }
-      n = 1 + ((n * cvin * KnobVal(X)) >> 24);
+      n = 1 + ((n * cvin) >> 11);
     }
 
-    if (changed) {
-      PulseOut1(false);
-      AudioOut1(-2048);
-      LedOn(0, false);  
-    }
-    if (changed && lastComp) {
-      counter++;    
+    if (PulseIn2RisingEdge()) {
+      // save reset for next comparator change
+      reset = true;
     }
 
-    if (counter >= n || PulseIn1RisingEdge()) {
-      PulseOut1(true);
-      AudioOut1(2047);
-      LedOn(0, true);
+    // increment counter for each time comparator goes high
+    bool increment = false;
+    if (Connected(Pulse1)) {
+      changed = PulseIn1FallingEdge() || PulseIn1RisingEdge();
+      increment = PulseIn1RisingEdge();
+    } if (changed && lastComp) {
+      increment = true;
+    }
+
+    if (increment) {
+      counter += 1;
+      if (counter >= n) {
+        reset = true;
+      }
+    }
+
+    if (reset) {
+      reset = false;
+      // reset counter and set clock divider output high
+      AudioOut2(2047);
+      LedOn(1, true);
 
       counter = 0;
+
+      // update flipFlop output (high/low for one full cycle)
+      flipFlop = !flipFlop;
+      PulseOut1(flipFlop);
+      LedOn(4, flipFlop);
+    } else if (changed) {
+      AudioOut2(-2048);
+      LedOn(1, false);  
+      PulseOut2(lastComp);
+      LedOn(5, lastComp);
     }
     
-    CVOut1MIDINote(counter*2+60); // whole tones, up from 0V
+    // CV1 outputs whole tone steps for the counter. 
+    // direction (up/down) depends on the switch, CVIn2 inverts the direction
+    if ((SwitchVal() == Up) != (CVIn2() > 1024)) {
+      LedOn(2, true);
+      LedBrightness(3, counter<<7);
+      CVOut1MIDINote(60 + counter*2); // whole tones, up from 0V
+    } else {
+      LedOn(2, false);
+      LedBrightness(3, (n-counter)<<7);
+      CVOut1MIDINote(60 + 2*n - counter*2); // whole tones down
+    }
 
-    // for (int i = 0; i < 6; i++) {
-    //   LedBrightness(i, i == n ? 4095 : 0);
-    // }
+    // CV2 outputs whole tones steps depending on the
+    // current n value (depending on main knob and CV1)
+    CVOut2MIDINote(60 + 2*(n-1));
+
   }
 };
 
