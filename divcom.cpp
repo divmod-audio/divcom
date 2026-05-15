@@ -68,10 +68,12 @@ public:
     }
 
     bool changed = false; // true if comparator changed
-    if ((sig > ref + hysteresis) != lastComp) {
+    if (!lastComp && sig > ref + hysteresis) {
+      lastComp = true;
       changed = true;
-      lastComp = sig > ref;
-      hysteresis = -hysteresis;
+    } else if (lastComp && sig < ref - hysteresis) {
+      lastComp = false;
+      changed = true;
     }
 
     // output comparator
