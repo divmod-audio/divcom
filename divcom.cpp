@@ -12,7 +12,7 @@ uint32_t xorshift32() {
 }
 
 int16_t noise12() {
-    return (int16_t)((xorshift32() >> 20) - 2048);
+  return (int16_t)((int32_t)(xorshift32() >> 20) - 2048);
 }
 
 // calculate n as 1..31 from knob value 0..4095
@@ -20,19 +20,61 @@ uint8_t calc_n(int32_t knob) {
   return (uint8_t)(1 + (knob * 30 / 4095));
 }
 
-int32_t exp4000_vals[170] = { 2048, 2056, 2064, 2073, 2081, 2090, 2098, 2107, 2115, 2124, 2133, 2141, 2150, 2159, 2168, 2177, 2186, 2194, 2203, 2212, 2221, 2231, 2240, 2249, 2258, 2267, 2276, 2286, 2295, 2304, 2314, 2323, 2333, 2342, 2352, 2362, 2371, 2381, 2391, 2400, 2410, 2420, 2430, 2440, 2450, 2460, 2470, 2480, 2490, 2500, 2511, 2521, 2531, 2541, 2552, 2562, 2573, 2583, 2594, 2604, 2615, 2626, 2636, 2647, 2658, 2669, 2680, 2691, 2702, 2713, 2724, 2735, 2746, 2757, 2769, 2780, 2791, 2803, 2814, 2826, 2837, 2849, 2860, 2872, 2884, 2896, 2907, 2919, 2931, 2943, 2955, 2967, 2979, 2992, 3004, 3016, 3028, 3041, 3053, 3066, 3078, 3091, 3103, 3116, 3129, 3142, 3154, 3167, 3180, 3193, 3206, 3219, 3233, 3246, 3259, 3272, 3286, 3299, 3313, 3326, 3340, 3353, 3367, 3381, 3395, 3409, 3422, 3436, 3450, 3465, 3479, 3493, 3507, 3522, 3536, 3550, 3565, 3579, 3594, 3609, 3624, 3638, 3653, 3668, 3683, 3698, 3713, 3728, 3744, 3759, 3774, 3790, 3805, 3821, 3836, 3852, 3868, 3884, 3899, 3915, 3931, 3947, 3964, 3980, 3996, 4012, 4029, 4045, 4062, 4078 };
-// Takes integers 0-2047
-// Returns exponential values over a ratio ~4000 = 2^12
-// from 256 to a bit over 10^6
-int32_t Exp4000(int32_t in)
+
+const uint16_t sh_period_1hz_12khz_48k[257] = {
+  48000, 46270, 44603, 42996, 41447, 39953, 38513, 37126,
+  35788, 34498, 33255, 32057, 30902, 29788, 28715, 27680,
+  26683, 25721, 24794, 23901, 23040, 22210, 21409, 20638,
+  19894, 19177, 18486, 17820, 17178, 16559, 15962, 15387,
+  14833, 14298, 13783, 13286, 12808, 12346, 11901, 11472,
+  11059, 10660, 10276, 9906, 9549, 9205, 8873, 8554,
+  8245, 7948, 7662, 7386, 7120, 6863, 6616, 6377,
+  6148, 5926, 5712, 5507, 5308, 5117, 4933, 4755,
+  4583, 4418, 4259, 4106, 3958, 3815, 3678, 3545,
+  3417, 3294, 3176, 3061, 2951, 2844, 2742, 2643,
+  2548, 2456, 2368, 2282, 2200, 2121, 2044, 1971,
+  1900, 1831, 1765, 1702, 1640, 1581, 1524, 1469,
+  1416, 1365, 1316, 1269, 1223, 1179, 1136, 1095,
+  1056, 1018, 981, 946, 912, 879, 847, 817,
+  787, 759, 732, 705, 680, 655, 632, 609,
+  587, 566, 545, 526, 507, 489, 471, 454,
+  438, 422, 407, 392, 378, 364, 351, 339,
+  326, 315, 303, 292, 282, 272, 262, 252,
+  243, 235, 226, 218, 210, 203, 195, 188,
+  181, 175, 169, 162, 157, 151, 146, 140,
+  135, 130, 126, 121, 117, 113, 109, 105,
+  101, 97, 94, 90, 87, 84, 81, 78,
+  75, 72, 70, 67, 65, 63, 60, 58,
+  56, 54, 52, 50, 48, 47, 45, 43,
+  42, 40, 39, 37, 36, 35, 34, 32,
+  31, 30, 29, 28, 27, 26, 25, 24,
+  23, 22, 22, 21, 20, 19, 19, 18,
+  17, 17, 16, 16, 15, 14, 14, 13,
+  13, 12, 12, 12, 11, 11, 10, 10,
+  10, 9, 9, 9, 8, 8, 8, 7,
+  7, 7, 7, 6, 6, 6, 6, 6,
+  5, 5, 5, 5, 5, 4, 4, 4,
+  4
+};
+
+uint16_t ExpSampleHoldPeriod_1Hz12kHz_48k(int32_t in)
 {
-	int32_t oct = in / 170; // 0 to 12 inclusive
-	int32_t suboct = in % 170;
-	if (oct - 3 > 0)
-		return exp4000_vals[suboct] << (oct - 3);
-	else
-		return exp4000_vals[suboct] >> (3 - oct);
+  if (in < 0) in = 0;
+  if (in > 4095) in = 4095;
+
+  // 0..255
+  uint32_t idx = (uint32_t)in >> 4;
+
+  // 0..15
+  uint32_t frac = (uint32_t)in & 15;
+
+  uint32_t a = sh_period_1hz_12khz_48k[idx];
+  uint32_t b = sh_period_1hz_12khz_48k[idx + 1];
+
+  // Table is descending, so avoid signed negative shifts.
+  return (uint16_t)(a - (((a - b) * frac) >> 4));
 }
+
 
 class DivCom : public ComputerCard {
 
@@ -43,24 +85,43 @@ class DivCom : public ComputerCard {
   bool reset;
   bool flipFlop;
 
+  uint16_t shCounter = 0;
+  int16_t shValue = 0;
+
+  int16_t sampleHoldNoise(int32_t control) {
+    uint16_t period = ExpSampleHoldPeriod_1Hz12kHz_48k(control);
+
+    if (shCounter == 0 || shCounter >= period) {
+      shValue = noise12();
+      shCounter = 0;
+    }
+
+    shCounter++;
+
+    return shValue;
+  }
+
 public:
-  DivCom() : lastComp(false), counter(0), n(0), hysteresis(10), reset(false), flipFlop(false) {
+  DivCom() : lastComp(false), counter(0), n(0), hysteresis(10), reset(false), flipFlop(false), shCounter(0), shValue(0) {
   }
   virtual void ProcessSample() {
 
     // lastComp is true if sig > ref.
-    // sig is AudioIn1, or noise if not connected.
-    // ref is static offset (from knob X) + AudioIn2 * scale (from knob Y)
-    int16_t sig;
-    if (Connected(Audio1)) {
-      sig = AudioIn1();
+
+    // If both audio ins are _not_ connected, sig is a random S&H value,
+    // updated from 1hz-12kHz, controlled via X.
+    // Otherwise sig is Audio1.
+    // ref is AudioIn2 * scale (from knob X) + static offset (from knob Y)
+    int16_t sig = 0;
+    if (!Connected(Audio1) && !Connected(Audio2)) {
+      sig = sampleHoldNoise(KnobVal(X));
     } else {
-      sig = noise12();
+      sig = AudioIn1();
     }
 
     // offset and scale are limited to avoid dead-zones.
-    int32_t offset = ((KnobVal(X) - 2048) * 190) / 256;
-    int32_t scale = ((KnobVal(Y) - 2048) * 190) / 256;
+    int32_t scale = ((KnobVal(X) - 2048) * 220) / 256;
+    int32_t offset = ((KnobVal(Y) - 2048) * 220) / 256;
     
     int16_t ref = offset;
     if (Connected(Audio2)) {
@@ -124,7 +185,7 @@ public:
       LedOn(4, flipFlop);
     } else if (changed) {
       AudioOut2(-2048);
-      LedOn(1, false);  
+      LedOn(1, false);
       PulseOut2(lastComp);
       LedOn(5, lastComp);
     }
