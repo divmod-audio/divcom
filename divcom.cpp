@@ -78,7 +78,8 @@ uint16_t ExpSampleHoldPeriod_1Hz12kHz_48k(int32_t in)
 
 class DivCom : public ComputerCard {
 
-  bool lastComp;
+  bool compHigh;
+  bool dividerHigh;
   uint8_t counter;
   uint8_t n;
   int8_t hysteresis;
@@ -102,11 +103,11 @@ class DivCom : public ComputerCard {
   }
 
 public:
-  DivCom() : lastComp(false), counter(0), n(0), hysteresis(10), reset(false), flipFlop(false), shCounter(0), shValue(0) {
+  DivCom() : compHigh(false), dividerHigh(false), counter(0), n(0), hysteresis(10), reset(false), flipFlop(false), shCounter(0), shValue(0) {
   }
   virtual void ProcessSample() {
 
-    // lastComp is true if sig > ref.
+    // compHigh is true if sig > ref.
 
     // If both audio ins are _not_ connected, sig is a random S&H value,
     // updated from 1hz-12kHz, controlled via X.
@@ -129,17 +130,13 @@ public:
     }
 
     bool changed = false; // true if comparator changed
-    if (!lastComp && sig > ref + hysteresis) {
-      lastComp = true;
+    if (!compHigh && sig > ref + hysteresis) {
+      compHigh = true;
       changed = true;
-    } else if (lastComp && sig < ref - hysteresis) {
-      lastComp = false;
+    } else if (compHigh && sig < ref - hysteresis) {
+      compHigh = false;
       changed = true;
     }
-
-    // output comparator
-    AudioOut1(lastComp ? 2047 : -2048);
-    LedOn(0, lastComp);
 
     // n is 1..31, defined by main knob
     n = calc_n(KnobVal(Main));
@@ -151,16 +148,16 @@ public:
     }
 
     if (PulseIn2RisingEdge()) {
-      // save reset for next comparator change
       reset = true;
     }
 
     // increment counter for each time comparator goes high
+    // or from Pulse1 rising edges when Pulse1 is connected.
     bool increment = false;
     if (Connected(Pulse1)) {
       changed = PulseIn1FallingEdge() || PulseIn1RisingEdge();
       increment = PulseIn1RisingEdge();
-    } if (changed && lastComp) {
+    } else if (changed && compHigh) {
       increment = true;
     }
 
@@ -173,10 +170,8 @@ public:
 
     if (reset) {
       reset = false;
-      // reset counter and set clock divider output high
-      AudioOut2(2047);
-      LedOn(1, true);
-
+      // reset counter and set clock divider high
+      dividerHigh = true;
       counter = 0;
 
       // update flipFlop output (high/low for one full cycle)
@@ -184,12 +179,20 @@ public:
       PulseOut1(flipFlop);
       LedOn(4, flipFlop);
     } else if (changed) {
-      AudioOut2(-2048);
-      LedOn(1, false);
-      PulseOut2(lastComp);
-      LedOn(5, lastComp);
+      dividerHigh = false;
     }
     
+    AudioOut1(compHigh ? 2047 : -2048);
+    LedOn(0, compHigh);
+
+    AudioOut2(dividerHigh ? 2047 : -2048);
+    LedOn(1, dividerHigh);
+
+    // same as comparator, but not during clock divider
+    bool pulse2 = compHigh && !dividerHigh;
+    PulseOut2(pulse2);
+    LedOn(5, pulse2);
+
     // CV1 outputs whole tone steps for the counter. 
     // direction (up/down) depends on the switch, CVIn2 inverts the direction
     if ((SwitchVal() == Up) != (CVIn2() > 1024)) {
