@@ -1,7 +1,7 @@
 DivCom
 =======
 
-Comparator and voltage-controlled clock divider for the Modular Music Thing Computer.
+Comparator and voltage-controlled clock divider for the Modular Music Thing Computer. Inspired by Serge NCOM.
 
 DivCom is split into two  sections:
 

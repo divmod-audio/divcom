@@ -196,12 +196,12 @@ public:
     // CV1 outputs whole tone steps for the counter. 
     // direction (up/down) depends on the switch, CVIn2 inverts the direction
     if ((SwitchVal() == Up) != (CVIn2() > 1024)) {
-      LedOn(2, true);
-      LedBrightness(3, counter<<7);
+      LedOn(3, true);
+      LedBrightness(2, counter<<7);
       CVOut1MIDINote(60 + counter*2); // whole tones, up from 0V
     } else {
-      LedOn(2, false);
-      LedBrightness(3, (n-counter)<<7);
+      LedOn(3, false);
+      LedBrightness(2, (n-counter)<<7);
       CVOut1MIDINote(60 + 2*n - counter*2); // whole tones down
     }
 
